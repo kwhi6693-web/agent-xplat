@@ -153,8 +153,21 @@ def test_every_rule_is_named_by_a_test():
     ids = {rule.rule_id for rule in all_rules()}
     untested = {rule_id for rule_id in ids if rule_id not in corpus}
     assert untested <= UNTESTED_RULES_DEBT, f"new rule(s) without a test naming them: {sorted(untested - UNTESTED_RULES_DEBT)}"
-    paid = UNTESTED_RULES_DEBT - untested
-    assert not paid, f"remove now-tested rule(s) from UNTESTED_RULES_DEBT: {sorted(paid)}"
+    # Paying debt is never an error: naming a listed rule in a new test must not fail CI
+    # (an earlier version did, and agents learned to avoid naming rule IDs). Prune the list by hand.
+
+
+def test_python_is_parsed_only_through_parse_python():
+    """Rules reuse parsers.parse_python (one place handles SyntaxError and filenames)."""
+    offenders = []
+    for path, tree in _src_modules():
+        if path.name == "parsers.py":
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "parse" \
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id in {"ast", "python_ast"}:
+                offenders.append(f"{path.relative_to(ROOT)}:{node.lineno}")
+    assert not offenders, f"call parsers.parse_python instead of ast.parse: {offenders}"
 
 
 def test_changelog_has_an_entry_for_the_package_version():
