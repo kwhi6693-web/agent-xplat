@@ -1,7 +1,7 @@
 """Mechanical checks for rules that used to live only as prose.
 
-Each test replaces a sentence from AGENTS.md, docs/PROJECT_RULES.md,
-docs/PROJECT_DEFINITION_OF_DONE.md or CONTRIBUTING.md. If one fails, the
+Each test replaces a sentence from AGENTS.md, the former docs/PROJECT_RULES.md,
+the former Definition of Done, or CONTRIBUTING.md. If one fails, the
 message says which rule was broken.
 """
 
@@ -52,7 +52,7 @@ def _imported_roots(tree: ast.AST) -> set[str]:
 
 
 def test_no_network_imports_in_package():
-    """PROJECT_RULES 9 / AGENTS scope: no network, telemetry or upload path."""
+    """No network, telemetry or upload path."""
     offenders = {
         str(path.relative_to(ROOT)): sorted(_imported_roots(tree) & NETWORK_MODULES)
         for path, tree in _src_modules()
@@ -62,7 +62,7 @@ def test_no_network_imports_in_package():
 
 
 def test_package_never_imports_or_execs_target_code():
-    """PROJECT_RULES 1 and 7: the scanner parses but never imports or runs target code."""
+    """The scanner parses but never imports or runs target code."""
     offenders: list[str] = []
     for path, tree in _src_modules():
         rel = str(path.relative_to(ROOT))
@@ -85,7 +85,7 @@ def _tree_digest(root: Path) -> dict[str, str]:
 
 
 def test_scan_is_read_only_and_does_not_run_target_code(tmp_path: Path, capsys):
-    """PROJECT_RULES 1: scan is read-only and never executes the repository it scans."""
+    """Scan is read-only and never executes the repository it scans."""
     target = tmp_path / "target"
     shutil.copytree(ROOT / "tests" / "fixtures" / "mixed", target)
     sentinel = tmp_path / "EXECUTED"
@@ -100,7 +100,7 @@ def test_scan_is_read_only_and_does_not_run_target_code(tmp_path: Path, capsys):
 
 
 def test_scan_json_is_identical_across_runs_except_timestamp(tmp_path: Path, capsys):
-    """PROJECT_RULES 5: order, fingerprints, scores and keys are stable."""
+    """Order, fingerprints, scores and keys are stable."""
     outputs = []
     for _ in range(2):
         main(["scan", str(ROOT / "tests" / "fixtures" / "mixed"), "--format", "json", "--no-baseline"])
@@ -127,7 +127,7 @@ SECRET = re.compile(r"ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9
 
 
 def test_no_machine_paths_or_secrets_outside_fixtures():
-    """AGENTS scope / DoD: no absolute local paths, credentials or tokens in the repo.
+    """No absolute local paths, credentials or tokens in the repo.
 
     tests/fixtures is excluded on purpose: it holds deliberate absolute-path inputs.
     """
