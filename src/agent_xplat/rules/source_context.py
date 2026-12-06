@@ -35,6 +35,7 @@ import re
 
 from ..environments import TARGETS
 from ..models import SourceFile
+from ..parsers import parse_python
 from .markdown_shell import shell_examples
 
 _WORKFLOW_RE = re.compile(r"(?:^|/)\.github/workflows/[^/]+\.(?:ya?ml)$")
@@ -428,9 +429,8 @@ def _python_shell_strings(source: SourceFile) -> list[tuple[str, int, int]]:
     import ast
 
     results: list[tuple[str, int, int]] = []
-    try:
-        tree = ast.parse(source.text)
-    except SyntaxError:
+    tree = parse_python(source).tree
+    if tree is None:
         return results
 
     module_aliases: dict[str, str] = {}
