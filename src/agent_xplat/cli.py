@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -86,10 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _dispatch(args)
     except (ConfigError, ValueError, FileNotFoundError, OSError) as exc:
-        print(f"error: {exc}", file=__import__("sys").stderr)
+        print(f"error: {exc}", file=sys.stderr)
         return 2
     except Exception as exc:  # pragma: no cover - defensive CLI boundary
-        print(f"internal error: {exc}", file=__import__("sys").stderr)
+        print(f"internal error: {exc}", file=sys.stderr)
         return 3
 
 
@@ -146,7 +147,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "explain":
         text = explain_rule(args.rule_id)
         if text is None:
-            print(f"unknown rule: {args.rule_id}", file=__import__("sys").stderr)
+            print(f"unknown rule: {args.rule_id}", file=sys.stderr)
             return 2
         print(text, end="")
         return 0
