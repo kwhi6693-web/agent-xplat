@@ -2,6 +2,16 @@
 
 All notable changes to agent-xplat are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Single-line workflow steps (`- run: FOO=bar echo hi`) are now scanned; before, only `run: |` blocks were.
+- A step's `shell:` no longer leaks into later steps of the same job. On Windows this hid PowerShell findings
+  for default-shell steps that followed a `shell: bash` step.
+- Steps with no `shell:` anywhere in the chain are scoped to the runner's hosted default (PowerShell on
+  Windows, bash on Linux/macOS) instead of every target.
+
 ## [1.0.3] - 2026-09-06
 
 ### Changed

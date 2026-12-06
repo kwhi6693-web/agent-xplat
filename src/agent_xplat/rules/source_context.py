@@ -201,9 +201,18 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
     step_item = False
 
     def executor() -> frozenset[str] | None:
-        if run_shell is None or run_oses is None:
+        if run_oses is None:
             return None
-        return _shell_targets_for(run_shell, run_oses)
+        if run_shell is not None:
+            return _shell_targets_for(run_shell, run_oses)
+        # No shell anywhere in the chain: each runner OS uses its hosted default.
+        targets: set[str] = set()
+        for os_family in run_oses:
+            resolved = _shell_targets_for(_DEFAULT_SHELL_PER_OS[os_family], frozenset({os_family}))
+            if resolved is None:
+                return None
+            targets |= resolved
+        return frozenset(targets)
 
     def flush_run_block(up_to: int) -> None:
         nonlocal run_block_start
@@ -217,6 +226,17 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
                 context[line_no] = shells
         run_block_start = None
 
+    pending_inline: list[int] = []
+
+    def flush_step(up_to: int) -> None:
+        # A step's shell may be declared after its run: key, so single-line run
+        # values are resolved only when the step ends.
+        flush_run_block(up_to)
+        shells = executor()
+        for line_no in pending_inline:
+            context[line_no] = shells
+        pending_inline.clear()
+
     index = jobs_line + 1
     while index < section_end:
         line = text[index]
@@ -228,7 +248,7 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
         if indent == 0:
             break
         if indent == 2:
-            flush_run_block(index)
+            flush_step(index)
             key = stripped.split(":", 1)[0]
             if key in {
                 "on", "name", "env", "permissions", "concurrency", "run-name",
@@ -247,7 +267,7 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
             index += 1
             continue
         if indent == 4:
-            flush_run_block(index)
+            flush_step(index)
             content = stripped
             if content.startswith("runs-on:"):
                 values = [content.split(":", 1)[1]]
@@ -320,10 +340,14 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
             index += 1
             continue
         if indent == 6:
-            flush_run_block(index)
+            flush_step(index)
             content = stripped
             if in_steps and content.startswith("- "):
                 inner = content[2:].strip()
+                # Each step starts from the workflow default; a previous step's
+                # shell: must not leak into this one.
+                run_shell = defaults_shell
+                step_item = True
                 if inner.startswith("shell:"):
                     resolved = _resolve_shell_name(inner.split(":", 1)[1])
                     run_shell = resolved if resolved != "python" else "python"
@@ -334,15 +358,12 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
                     if value in {"|", ">", "|-", ">-", "|+", ">+"}:
                         value = ""
                     if value:
-                        context[index] = executor()
+                        pending_inline.append(index)
                     else:
                         run_block_start = index
                         run_block_indent = indent
                     index += 1
                     continue
-                step_item = True
-                if run_oses is None:
-                    run_shell = None
                 index += 1
                 continue
             index += 1
@@ -362,14 +383,14 @@ def _workflow_executor_context(source: SourceFile) -> dict[int, frozenset[str] |
             if value in {"|", ">", "|-", ">-", "|+", ">+"}:
                 value = ""
             if value:
-                context[index] = executor()
+                pending_inline.append(index)
             else:
                 run_block_start = index
                 run_block_indent = indent
             index += 1
             continue
         index += 1
-    flush_run_block(section_end)
+    flush_step(section_end)
     return context
 
 
@@ -389,7 +410,39 @@ def command_text_source(source: SourceFile) -> SourceFile:
         masked = _python_string_text_source(source)
         masked.exec_context = {"python_shell_corpus": True}
         return masked
+    if source.path.suffix.lower() in {".yml", ".yaml"} and (
+        _WORKFLOW_RE.match(source.relative_path) or _WORKFLOW_RE.match(source.path.as_posix())
+    ):
+        return _inline_run_text_source(source)
     return source
+
+
+_INLINE_RUN_RE = re.compile(r"^(\s*(?:-\s+)?run:\s+)(?![|>][+-]?\s*$)(?=\S)")
+
+
+def _inline_run_text_source(source: SourceFile) -> SourceFile:
+    """Blank the ``run:`` key of single-line steps so the command starts the line.
+
+    ``- run: FOO=bar echo hi`` otherwise never looks like shell text to the
+    line detectors.  Columns are preserved; block scalars (``run: |``) and every
+    other line are unchanged.
+    """
+    lines = []
+    changed = False
+    for line in source.text.split("\n"):
+        match = _INLINE_RUN_RE.match(line)
+        if match:
+            line = " " * match.end(1) + line[match.end(1):]
+            changed = True
+        lines.append(line)
+    if not changed:
+        return source
+    masked = SourceFile(source.path, source.relative_path, "\n".join(lines), source.size, source.mode, source.is_crlf)
+    # Executor scoping must be computed from the original text, where the run: keys still exist.
+    context = dict(source.exec_context) if isinstance(source.exec_context, dict) else {}
+    context.setdefault("workflow", _workflow_executor_context(source))
+    masked.exec_context = context
+    return masked
 
 
 def is_python_shell_corpus(source: SourceFile) -> bool:
